@@ -132,39 +132,40 @@ public:
   // サーバにデータを送信
   int send(const void *buf, int len)
   {
-    int ret(0);
-
-    while (len > 0)
+    for (const char *ptr(static_cast<const char *>(buf)); len > 0;)
     {
       const int size(len > maxSize ? maxSize : len);
-      ret = sendto(sock, static_cast<const char *>(buf), size, 0, reinterpret_cast<sockaddr *>(&addr), sizeof addr);
-      if (ret == SOCKET_ERROR) return getError();
-      len -= ret;
-    }
-
-    return 0;
-  }
-
-  // クライアントからデータを受信
-  int recv(void *buf, int len)
-  {
-    const int total(len);
-    int ret(0);
-
-    while (len > 0)
-    {
-      // sock からデータを取り出す
-      sockaddr_in from;
-      int fromlen(static_cast<int>(sizeof from));
-      ret = recvfrom(sock, static_cast<char *>(buf), len, 0, reinterpret_cast<sockaddr *>(&from), &fromlen);
+      const int ret(sendto(sock, ptr, size, 0, reinterpret_cast<sockaddr *>(&addr), sizeof addr));
       if (ret == SOCKET_ERROR)
       {
         getError();
         return ret;
       }
+      ptr += ret;
       len -= ret;
     }
 
-    return total - len;
+    return len;
+  }
+
+  // クライアントからデータを受信
+  int recv(void *buf, int len)
+  {
+    for (char *ptr(static_cast<char *>(buf)); len > 0;)
+    {
+      // sock からデータを取り出す
+      sockaddr_in from;
+      int fromlen(static_cast<int>(sizeof from));
+      const int ret(recvfrom(sock, ptr, len, 0, reinterpret_cast<sockaddr *>(&from), &fromlen));
+      if (ret == SOCKET_ERROR)
+      {
+        getError();
+        return ret;
+      }
+      ptr += ret;
+      len -= ret;
+    }
+
+    return len;
   }
 };
