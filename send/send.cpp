@@ -16,7 +16,8 @@ int main()
   Network client;
   client.initialize(12345, "127.0.0.1");
   printf("sending...");
-  client.send("HELLO", 6);
+  static char buf[1024 * 1024] = "‚±‚ñ‚É‚¿‚Í";
+  client.send(buf, sizeof buf);
   printf("done\n");
   getchar();
 

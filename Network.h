@@ -1,28 +1,31 @@
 #pragma once
 
-#define _WINSOCK_DEPRECATED_NO_WARNINGS
 #if defined(_WIN32)
+#  define NOTIFY(msg) MessageBox(NULL, TEXT(msg), TEXT("STER Display"), MB_ICONERROR | MB_OK)
 #  include <winsock2.h>
 #  include <ws2tcpip.h>
 #  pragma comment(lib, "ws2_32.lib")
-#  define NOTIFY(msg) MessageBox(NULL, TEXT(msg), TEXT("STER Display"), MB_ICONERROR | MB_OK)
 #else
 #  define NOTIFY(msg) std::cerr << msg << '\n'
 #endif
 #include <iostream>
 
+// 最大データサイズ
+const int maxSize(1500);
+
 class Network
 {
   SOCKET sock;
   sockaddr_in addr;
-  fd_set fds, readfds;
   timeval timeout;
 
   // エラーコードの表示
-  void showerror()
+  int getError()
   {
+    const int err(WSAGetLastError());
+
 #ifdef _DEBUG
-    switch (WSAGetLastError())
+    switch (err)
     {
     case WSAEACCES: std::cerr << "WSAEACCES\n"; break;
     case WSAEADDRINUSE: std::cerr << "WSAEADDRINUSE\n"; break;
@@ -36,7 +39,10 @@ class Network
     case WSAEINPROGRESS: std::cerr << "WSAEINPROGRESS\n"; break;
     case WSAEINTR: std::cerr << "WSAEINTR\n"; break;
     case WSAEINVAL: std::cerr << "WSAEINVAL\n"; break;
+    case WSAEINVALIDPROCTABLE: std::cerr << "WSAEINVALIDPROCTABLE\n"; break;
+    case WSAEINVALIDPROVIDER: std::cerr << "WSAEINVALIDPROVIDER\n"; break;
     case WSAEISCONN: std::cerr << "WSAEISCONN\n"; break;
+    case WSAEMFILE: std::cerr << "WSAEMFILE\n"; break;
     case WSAEMSGSIZE: std::cerr << "WSAEMSGSIZE\n"; break;
     case WSAENETDOWN: std::cerr << "WSAENETDOWN\n"; break;
     case WSAENETRESET: std::cerr << "WSAENETRESET\n"; break;
@@ -45,13 +51,19 @@ class Network
     case WSAENOTCONN: std::cerr << "WSAENOTCONN\n"; break;
     case WSAENOTSOCK: std::cerr << "WSAENOTSOCK\n"; break;
     case WSAEOPNOTSUPP: std::cerr << "WSAEOPNOTSUPP\n"; break;
+    case WSAEPROTONOSUPPORT: std::cerr << "WSAEPROTONOSUPPORT\n"; break;
+    case WSAEPROTOTYPE: std::cerr << "WSAEPROTOTYPE\n"; break;
+    case WSAEPROVIDERFAILEDINIT: std::cerr << "WSAEPROVIDERFAILEDINIT\n"; break;
     case WSAESHUTDOWN: std::cerr << "WSAESHUTDOWN\n"; break;
+    case WSAESOCKTNOSUPPORT: std::cerr << "WSAESOCKTNOSUPPORT\n"; break;
     case WSAETIMEDOUT: std::cerr << "WSAETIMEDOUT\n"; break;
     case WSAEWOULDBLOCK: std::cerr << "WSAEWOULDBLOCK\n"; break;
     case WSANOTINITIALISED: std::cerr << "WSANOTINITIALISED\n"; break;
     default: break;
     }
 #endif
+
+    return err;
   }
 
 public:
@@ -69,14 +81,15 @@ public:
   }
 
   // 初期化（アドレスをしていなければサーバ，していればクライアント）
-  bool initialize(unsigned short port, const char *address = nullptr)
+  int initialize(unsigned short port, const char *address = nullptr)
   {
     // UDP ソケットの作成
     sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock == INVALID_SOCKET)
     {
+      const int ret(getError());
       NOTIFY("ソケットが作成できません。");
-      return false;
+      return ret;
     }
 
     // ホストのアドレス
@@ -86,71 +99,72 @@ public:
     addr.sin_addr.s_addr = INADDR_ANY;
     if (address)
     {
-      hostent *host(gethostbyname(address));
-      if (host == nullptr)
+      if (inet_pton(AF_INET, address, &addr.sin_addr.s_addr) <= 0)
       {
-        unsigned long remote = inet_addr(address);
-        host = gethostbyaddr((char*)&remote, 4, AF_INET);
+        const int ret(getError());
+        NOTIFY("IP アドレスが不正です。");
+        return ret;
       }
-      if (host == nullptr)
-      {
-        NOTIFY("サーバーが見つかりません。");
-        return false;
-      }
-      memcpy(&addr.sin_addr.s_addr, host->h_addr_list[0], host->h_length);
     }
     else
     {
       // ソケットにホストのアドレスを関連付ける
-      if (bind(sock, reinterpret_cast<sockaddr *>(&addr), static_cast<int>(sizeof addr)) == SOCKET_ERROR)
+      if (bind(sock, reinterpret_cast<sockaddr *>(&addr), static_cast<int>(sizeof addr)))
       {
-        showerror();
-        NOTIFY("ソケットエラーです。");
-        return false;
+        const int ret(getError());
+        NOTIFY("BIND に失敗しました。");
+        return ret;
       }
 
-      // fd_set を初期化する
-      FD_ZERO(&readfds);
-
-      // sock からの読み込む
-      FD_SET(sock, &readfds);
-
-      // Timeout を 1ms に設定する
-      timeout.tv_sec = 10;
-      timeout.tv_usec = 0;
+      // Timeout を 10 秒に設定する
+      const unsigned long timeout(10000);
+      if (setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char *>(&timeout), sizeof timeout))
+      {
+        const int ret(getError());
+        NOTIFY("TIMEOUT が設定できません。");
+        return ret;
+      }
     }
 
-    return true;
+    return 0;
   }
 
   // サーバにデータを送信
   int send(const void *buf, int len)
   {
-    const int ret(sendto(sock, static_cast<const char *>(buf), len, 0, reinterpret_cast<sockaddr *>(&addr), sizeof addr));
-    if (ret == SOCKET_ERROR) showerror();
-    return ret;
+    int ret(0);
+
+    while (len > 0)
+    {
+      const int size(len > maxSize ? maxSize : len);
+      ret = sendto(sock, static_cast<const char *>(buf), size, 0, reinterpret_cast<sockaddr *>(&addr), sizeof addr);
+      if (ret == SOCKET_ERROR) return getError();
+      len -= ret;
+    }
+
+    return 0;
   }
 
   // クライアントからデータを受信
   int recv(void *buf, int len)
   {
-    // 読み込み用に fd_set を fds に複製する
-    memcpy(&fds, &readfds, sizeof fd_set);
+    const int total(len);
+    int ret(0);
 
-    // fds に設定されたソケットへのデータ到着を待つ
-    select(0, &fds, NULL, NULL, &timeout);
-
-    // sock にデータが到着したとき
-    if (FD_ISSET(sock, &fds))
+    while (len > 0)
     {
       // sock からデータを取り出す
       sockaddr_in from;
       int fromlen(static_cast<int>(sizeof from));
-      const int ret(recvfrom(sock, static_cast<char *>(buf), len, 0, reinterpret_cast<sockaddr *>(&from), &fromlen));
-      if (ret == SOCKET_ERROR) showerror();
-      return ret;
+      ret = recvfrom(sock, static_cast<char *>(buf), len, 0, reinterpret_cast<sockaddr *>(&from), &fromlen);
+      if (ret == SOCKET_ERROR)
+      {
+        getError();
+        return ret;
+      }
+      len -= ret;
     }
 
-    return false;
+    return total - len;
   }
 };

@@ -12,11 +12,11 @@ int main()
     return EXIT_FAILURE;
   }
 
+  Sleep(1000);
   Network server;
   server.initialize(12345);
-  char buf[1024];
-  memset(buf, 0, sizeof buf);
   printf("waiting...");
+  static char buf[1024 * 1024];
   server.recv(buf, sizeof buf);
   printf("done\n----\n%s\n", buf);
   getchar();
