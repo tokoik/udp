@@ -11,7 +11,7 @@
 #include <iostream>
 
 // 最大データサイズ
-const int maxSize(1500);
+const int maxSize(65507);
 
 class Network
 {
@@ -80,7 +80,7 @@ public:
     if (sock != INVALID_SOCKET) closesocket(sock);
   }
 
-  // 初期化（アドレスをしていなければサーバ，していればクライアント）
+  // 初期化（アドレスを指定していなければサーバ，していればクライアント）
   int initialize(unsigned short port, const char *address = nullptr)
   {
     // UDP ソケットの作成
