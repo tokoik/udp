@@ -1,4 +1,5 @@
 #if 1
+#define _CRT_SECURE_NO_WARNINGS
 #include <cstdio>
 #include "../Network.h"
 
@@ -12,13 +13,17 @@ int main()
     return EXIT_FAILURE;
   }
 
-  Sleep(3000);
-  Network client;
-  client.initialize(12345, "127.0.0.1");
-  printf("sending...");
-  static char buf[1024 * 1024] = "‚±‚ñ‚É‚¿‚Í";
-  client.send(buf, sizeof buf);
-  printf("done\n");
+  Network client(12345, "127.0.0.1");
+  for (int i = 0; i < 100; ++i)
+  {
+    Sleep(1000);
+    printf("sending...");
+    static char buf[1024 * 1024];
+    sprintf(buf, "[%d] ‚±‚ñ‚É‚¿‚Í‚³‚æ‚¤‚È‚ç", i);
+    const int ret(client.sendFrame(buf, static_cast<unsigned int>(strlen(buf)) + 1));
+    if (ret < 0) client.getError();
+    printf("done (%d bytes left)\n----\n%s\n", ret, buf);
+  }
   getchar();
 
   // winsock2 ‚ÌŒãˆ—

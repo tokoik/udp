@@ -12,13 +12,16 @@ int main()
     return EXIT_FAILURE;
   }
 
-  Sleep(1000);
-  Network server;
-  server.initialize(12345);
-  printf("waiting...");
-  static char buf[1024 * 1024];
-  server.recv(buf, sizeof buf);
-  printf("done\n----\n%s\n", buf);
+  Network server(12345);
+  for (int i = 0; i < 100; ++i)
+  {
+    Sleep(1100);
+    printf("waiting...");
+    static char buf[1024 * 1024];
+    const int ret(server.recvFrame(buf, sizeof buf));
+    if (ret < 0) server.getError();
+    printf("done (%d packets dropped)\n----\n%s\n", ret, buf);
+  }
   getchar();
 
   // winsock2 ‚ÌŒãˆ—
